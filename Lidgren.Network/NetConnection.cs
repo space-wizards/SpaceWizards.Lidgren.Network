@@ -461,6 +461,12 @@ namespace Lidgren.Network
 							break;
 						}
 
+						if (seqNr >= NetConstants.NumSequenceNumbers)
+						{
+							m_peer.LogWarning("Received malformed acknowledge with sequence number " + seqNr);
+							break;
+						}
+
 						// need to enqueue this and handle it in the netconnection heartbeat; so be able to send resends together with normal sends
 						m_queuedIncomingAcks.Enqueue((acktp, seqNr));
 					}

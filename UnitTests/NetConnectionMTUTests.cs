@@ -282,6 +282,37 @@ public sealed class NetConnectionMTUTests
 		Assert.That(connection.m_queuedIncomingAcks.Count, Is.Zero);
 	}
 
+	[TestCase(NetConstants.NumSequenceNumbers)]
+	[TestCase(NetConstants.NumSequenceNumbers + 1)]
+	[TestCase(ushort.MaxValue)]
+	public void ReceivedLibraryMessageIgnoresAcknowledgeWithOutOfRangeSequenceNumber(int seqNr)
+	{
+		var connection = CreateConnection(IPAddress.Loopback);
+		MarkCurrentThreadAsNetworkThread(connection.m_peer);
+		connection.m_peer.m_receiveBuffer[0] = (byte)NetMessageType.UserReliableOrdered1;
+		connection.m_peer.m_receiveBuffer[1] = (byte)seqNr;
+		connection.m_peer.m_receiveBuffer[2] = (byte)(seqNr >> 8);
+
+		connection.ReceivedLibraryMessage(NetMessageType.Acknowledge, 0, 3);
+
+		Assert.That(connection.m_queuedIncomingAcks.Count, Is.Zero);
+	}
+
+	[Test]
+	public void ReceivedLibraryMessageQueuesAcknowledgeWithHighestSequenceNumber()
+	{
+		var connection = CreateConnection(IPAddress.Loopback);
+		MarkCurrentThreadAsNetworkThread(connection.m_peer);
+		var seqNr = NetConstants.NumSequenceNumbers - 1;
+		connection.m_peer.m_receiveBuffer[0] = (byte)NetMessageType.UserReliableOrdered1;
+		connection.m_peer.m_receiveBuffer[1] = (byte)seqNr;
+		connection.m_peer.m_receiveBuffer[2] = (byte)(seqNr >> 8);
+
+		connection.ReceivedLibraryMessage(NetMessageType.Acknowledge, 0, 3);
+
+		Assert.That(connection.m_queuedIncomingAcks.Count, Is.EqualTo(1));
+	}
+
 	private static NetConnection CreateConnection(IPAddress address, Action<NetPeerConfiguration>? configure = null)
 	{
 		var config = new NetPeerConfiguration(nameof(NetConnectionMTUTests));
