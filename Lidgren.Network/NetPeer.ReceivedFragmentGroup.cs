@@ -13,8 +13,14 @@ public partial class NetPeer
 		public double LastReceived { get; set; }
 		public int ReceivedChunkCount { get; private set; }
 
-		public ReceivedFragmentGroup(byte[] data, NetBitVector receivedChunks, int totalBytes, int totalBits, int chunkByteSize, int totalNumChunks, double lastReceived)
+		/// <summary>
+		/// Whether the group's fragments were sent reliably.
+		/// </summary>
+		public bool Reliable { get; }
+
+		public ReceivedFragmentGroup(byte[] data, NetBitVector receivedChunks, int totalBytes, int totalBits, int chunkByteSize, int totalNumChunks, double lastReceived, bool reliable)
 		{
+			Reliable = reliable;
 			Data = data;
 			ReceivedChunks = receivedChunks;
 			TotalBytes = totalBytes;
