@@ -177,7 +177,7 @@ public sealed class NetFragmentationHelperTests
 		peer.ReleaseMessage(CreateFragment(connection, lastGroup, totalBytes: 20, chunkByteSize: 10, chunkNumber: 1, payloadBytes: 10, NetMessageType.UserUnreliable));
 
 		var released = ReadDataMessage(peer);
-		
+
 		Assert.Multiple(() =>
 		{
 			Assert.That(released, Is.Not.Null, "the complete message was dropped");
@@ -223,7 +223,7 @@ public sealed class NetFragmentationHelperTests
 		var connection = CreateConnection(peer);
 
 		const int reliableGroups = 4;
-		
+
 		for (int group = 1; group <= reliableGroups; group++)
 		{
 			peer.ReleaseMessage(CreateFragment(connection, group, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0,
@@ -242,7 +242,7 @@ public sealed class NetFragmentationHelperTests
 			{
 				Assert.That(connection.m_receivedFragmentGroups.ContainsKey(group), Is.True);
 			}
-			
+
 			Assert.That(connection.m_receivedFragmentGroups.Count, Is.EqualTo(reliableGroups + NetConstants.MaximumConcurrentUnreliableFragmentGroups));
 		});
 	}
