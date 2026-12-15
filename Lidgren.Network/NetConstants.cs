@@ -43,6 +43,7 @@ namespace Lidgren.Network
 		internal const int MaximumFragmentChunkSize = ((ushort.MaxValue + 1) / 8) - 1; // 8191
 		internal const int MaximumFragmentGroupSize = 16 * 1024 * 1024;                // 16 MiB
 		internal const int MaximumConcurrentFragmentGroups = 64;                       // concurrent reassembly groups per connection
+		internal const int MaximumConcurrentUnreliableFragmentGroups = 8;              // Older groups hanging around (due to lossy connection) get dropped.
 
 		internal const int UnfragmentedMessageHeaderSize = 5;
 
