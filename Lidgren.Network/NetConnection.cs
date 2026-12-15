@@ -178,6 +178,9 @@ namespace Lidgren.Network
 					MTUExpansionHeartbeat(now);
 				}
 
+				// release stale fragment groups even if the remote stops sending fragments
+				m_peer.ExpireFragmentGroups(m_receivedFragmentGroups, now);
+
 				if (m_disconnectRequested)
 				{
 					ExecuteDisconnect(m_disconnectMessage, m_disconnectReqSendBye);
@@ -455,6 +458,12 @@ namespace Lidgren.Network
 						if (acktp <= NetMessageType.Unconnected || acktp >= NetMessageType.Unused1)
 						{
 							m_peer.LogWarning("Received malformed acknowledge for message type " + acktp);
+							break;
+						}
+
+						if (seqNr >= NetConstants.NumSequenceNumbers)
+						{
+							m_peer.LogWarning("Received malformed acknowledge with sequence number " + seqNr);
 							break;
 						}
 

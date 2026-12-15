@@ -107,8 +107,8 @@ public sealed class NetFragmentationHelperTests
 		peer.Configuration.MaximumFragmentReassemblyBytesPerConnection = 30;
 		var connection = CreateConnection(peer);
 
-		peer.ReleaseMessage(CreateFragment(connection, group: 1, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 5));
-		peer.ReleaseMessage(CreateFragment(connection, group: 2, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 5));
+		peer.ReleaseMessage(CreateFragment(connection, group: 1, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 10));
+		peer.ReleaseMessage(CreateFragment(connection, group: 2, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 10));
 
 		Assert.Multiple(() =>
 		{
@@ -128,12 +128,12 @@ public sealed class NetFragmentationHelperTests
 			peer.Configuration.FragmentGroupTimeout = 0.1f;
 			var connection = CreateConnection(peer);
 
-			peer.ReleaseMessage(CreateFragment(connection, group: 1, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 5));
+			peer.ReleaseMessage(CreateFragment(connection, group: 1, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 10));
 
 			double advancedNow = originalNow + 1.0;
 			NetTime.SetNow(advancedNow);
 
-			peer.ReleaseMessage(CreateFragment(connection, group: 2, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 5));
+			peer.ReleaseMessage(CreateFragment(connection, group: 2, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 10));
 
 			Assert.Multiple(() =>
 			{
@@ -145,6 +145,118 @@ public sealed class NetFragmentationHelperTests
 		{
 			NetTime.SetNow(originalNow);
 		}
+	}
+
+	[Test]
+	public void ReassemblyDropsShortChunks()
+	{
+		var peer = CreatePeer(nameof(ReassemblyDropsShortChunks));
+		var connection = CreateConnection(peer);
+
+		peer.ReleaseMessage(CreateFragment(connection, group: 1, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 5));
+
+		Assert.That(connection.m_receivedFragmentGroups.ContainsKey(1), Is.False);
+	}
+
+	[Test]
+	public void UnreliableFragmentLossDoesNotBlockLaterMessages()
+	{
+		var peer = CreatePeer(nameof(UnreliableFragmentLossDoesNotBlockLaterMessages));
+		var connection = CreateConnection(peer);
+
+		// Many unreliable messages losing their second fragment, more than the concurrent group limit.
+		for (int group = 1; group <= NetConstants.MaximumConcurrentFragmentGroups * 2; group++)
+		{
+			peer.ReleaseMessage(CreateFragment(connection, group, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0,
+				payloadBytes: 10, NetMessageType.UserUnreliable));
+		}
+
+		// A later unreliable message that arrives whole must still be reassembled.
+		const int lastGroup = 1000;
+		peer.ReleaseMessage(CreateFragment(connection, lastGroup, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 10, NetMessageType.UserUnreliable));
+		peer.ReleaseMessage(CreateFragment(connection, lastGroup, totalBytes: 20, chunkByteSize: 10, chunkNumber: 1, payloadBytes: 10, NetMessageType.UserUnreliable));
+
+		var released = ReadDataMessage(peer);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(released, Is.Not.Null, "the complete message was dropped");
+			Assert.That(released?.LengthBytes, Is.EqualTo(20));
+			Assert.That(connection.m_receivedFragmentGroups.Count, Is.LessThanOrEqualTo(NetConstants.MaximumConcurrentUnreliableFragmentGroups));
+		});
+	}
+
+	[Test]
+	public void UnreliableFragmentGroupsEvictOldestFirst()
+	{
+		// Sanity check we're not dumping newest ones.
+		double originalNow = NetTime.Now;
+		try
+		{
+			var peer = CreatePeer(nameof(UnreliableFragmentGroupsEvictOldestFirst));
+			var connection = CreateConnection(peer);
+
+			int count = NetConstants.MaximumConcurrentUnreliableFragmentGroups + 1;
+			for (int group = 1; group <= count; group++)
+			{
+				NetTime.SetNow(originalNow + group);
+				peer.ReleaseMessage(CreateFragment(connection, group, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0, payloadBytes: 10, NetMessageType.UserUnreliable));
+			}
+
+			Assert.Multiple(() =>
+			{
+				Assert.That(connection.m_receivedFragmentGroups.ContainsKey(1), Is.False);
+				for (int group = 2; group <= count; group++)
+					Assert.That(connection.m_receivedFragmentGroups.ContainsKey(group), Is.True);
+			});
+		}
+		finally
+		{
+			NetTime.SetNow(originalNow);
+		}
+	}
+
+	[Test]
+	public void ReliableFragmentGroupsAreNotEvictedByUnreliableOnes()
+	{
+		var peer = CreatePeer(nameof(ReliableFragmentGroupsAreNotEvictedByUnreliableOnes));
+		var connection = CreateConnection(peer);
+
+		const int reliableGroups = 4;
+
+		for (int group = 1; group <= reliableGroups; group++)
+		{
+			peer.ReleaseMessage(CreateFragment(connection, group, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0,
+				payloadBytes: 10, NetMessageType.UserReliableUnordered));
+		}
+
+		for (int group = 100; group < 100 + NetConstants.MaximumConcurrentUnreliableFragmentGroups * 4; group++)
+		{
+			peer.ReleaseMessage(CreateFragment(connection, group, totalBytes: 20, chunkByteSize: 10, chunkNumber: 0,
+				payloadBytes: 10, NetMessageType.UserUnreliable));
+		}
+
+		Assert.Multiple(() =>
+		{
+			for (int group = 1; group <= reliableGroups; group++)
+			{
+				Assert.That(connection.m_receivedFragmentGroups.ContainsKey(group), Is.True);
+			}
+
+			Assert.That(connection.m_receivedFragmentGroups.Count, Is.EqualTo(reliableGroups + NetConstants.MaximumConcurrentUnreliableFragmentGroups));
+		});
+	}
+
+	private static NetIncomingMessage? ReadDataMessage(NetPeer peer)
+	{
+		// Warnings about dropped fragments are queued as messages too.
+		while (peer.ReadMessage() is { } msg)
+		{
+			if (msg.MessageType == NetIncomingMessageType.Data)
+				return msg;
+		}
+
+		return null;
 	}
 
 	// Blursed code to read the actual private method without just copying the underlying code and not accounting for
@@ -197,7 +309,8 @@ public sealed class NetFragmentationHelperTests
 		int totalBytes,
 		int chunkByteSize,
 		int chunkNumber,
-		int payloadBytes)
+		int payloadBytes,
+		NetMessageType messageType = NetMessageType.UserReliableUnordered)
 	{
 		var buffer = new byte[32 + payloadBytes];
 		int ptr = NetFragmentationHelper.WriteHeader(buffer, 0, group, totalBytes * 8, chunkByteSize, chunkNumber);
@@ -209,6 +322,7 @@ public sealed class NetFragmentationHelperTests
 			m_data = buffer,
 			m_bitLength = (ptr + payloadBytes) * 8,
 			m_isFragment = true,
+			m_receivedMessageType = messageType,
 			m_senderConnection = connection,
 			m_senderEndPoint = connection.RemoteEndPoint
 		};
