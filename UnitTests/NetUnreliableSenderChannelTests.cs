@@ -59,12 +59,84 @@ public sealed class NetUnreliableSenderChannelTests
 		});
 	}
 
-	private static (NetPeer Peer, NetConnection Connection) CreateConnectedPeer(NetUnreliableSizeBehaviour sizeBehaviour)
+
+	[Test]
+	public void FragmentedMessageWithinWindowIsNotDropped()
+	{
+		var (peer, connection) = CreateConnectedPeer(NetUnreliableSizeBehaviour.NormalFragmentation, 700);
+		// Roughly 200 fragments at this MTU, more than the old window of 128.
+		var message = CreateMessage(peer, 200 * (connection.CurrentMTU - 12));
+
+		var result = peer.SendMessage(message, connection, NetDeliveryMethod.Unreliable);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(message.m_fragmentGroup, Is.GreaterThan(0));
+			Assert.That(result, Is.EqualTo(NetSendResult.Sent));
+			Assert.That(connection.Statistics.DroppedMessages, Is.Zero);
+		});
+	}
+
+	[TestCase(0, 0)]
+	[TestCase(0, 10)]
+	[TestCase(1000, 100)]
+	[TestCase(0, NetConstants.UnreliableWindowSize - 1)]
+	[TestCase(900, NetConstants.UnreliableWindowSize)]
+	public void AllowedSendsCountsMessagesInFlight(int windowStart, int inFlight)
+	{
+		var (_, connection) = CreateConnectedPeer(NetUnreliableSizeBehaviour.NormalFragmentation);
+		var channel = new NetUnreliableSenderChannel(connection, NetConstants.UnreliableWindowSize, NetDeliveryMethod.Unreliable);
+		SetField(channel, "m_windowStart", windowStart);
+		SetField(channel, "m_sendStart", (windowStart + inFlight) % NetConstants.NumSequenceNumbers);
+
+		Assert.That(channel.GetAllowedSends(), Is.EqualTo(NetConstants.UnreliableWindowSize - inFlight));
+	}
+
+	[TestCase(40, NetSendResult.Sent)]
+	[TestCase(51, NetSendResult.Dropped)]
+	public void FragmentedMessageIsDroppedWholeIfWindowIsShort(int fragments, NetSendResult expected)
+	{
+		var (peer, connection) = CreateConnectedPeer(NetUnreliableSizeBehaviour.NormalFragmentation, 700);
+
+		Assert.That(connection.CanEnqueueFragments(NetDeliveryMethod.Unreliable, 0, 1));
+		var channel = (NetUnreliableSenderChannel)connection.m_sendChannels[(int)NetDeliveryMethod.Unreliable - 1]!;
+		SetField(channel, "m_sendStart", NetConstants.UnreliableWindowSize - 50);
+
+		var message = CreateMessage(peer, fragments * (connection.CurrentMTU - 12) - 64);
+		var result = peer.SendMessage(message, connection, NetDeliveryMethod.Unreliable);
+
+		Assert.Multiple(() =>
+		{
+			Assert.That(result, Is.EqualTo(expected));
+			if (expected == NetSendResult.Sent)
+			{
+				Assert.That(channel.QueuedSendsCount, Is.GreaterThan(1).And.LessThanOrEqualTo(50));
+				Assert.That(connection.Statistics.DroppedMessages, Is.Zero);
+			}
+			else
+			{
+				// Previously the fragments that fit were still queued and only the rest dropped.
+				Assert.That(channel.QueuedSendsCount, Is.Zero);
+				Assert.That(connection.Statistics.DroppedMessages, Is.GreaterThan(50));
+			}
+		});
+	}
+
+	private static void SetField(NetUnreliableSenderChannel channel, string name, int value)
+	{
+		var field = typeof(NetUnreliableSenderChannel).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+		Assert.That(field, Is.Not.Null);
+		field!.SetValue(channel, value);
+	}
+
+	private static (NetPeer Peer, NetConnection Connection) CreateConnectedPeer(NetUnreliableSizeBehaviour sizeBehaviour, int? mtu = null)
 	{
 		var config = new NetPeerConfiguration(nameof(NetUnreliableSenderChannelTests))
 		{
 			UnreliableSizeBehaviour = sizeBehaviour
 		};
+		if (mtu != null)
+			config.MaximumTransmissionUnit = mtu.Value;
 		var peer = new NetPeer(config);
 		InitializePools(peer);
 		var connection = new NetConnection(peer, new IPEndPoint(IPAddress.Loopback, 12345));
