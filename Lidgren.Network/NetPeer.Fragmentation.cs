@@ -37,6 +37,34 @@ namespace Lidgren.Network
 
 			NetSendResult retval = NetSendResult.Sent;
 
+			// Drop the whole message for recipients whose send window can't take every fragment. Sending only some
+			// fragments of an unreliable message wastes bandwidth on a message that can never be reassembled.
+			for (int i = 0; i < recipients.Count; i++)
+			{
+				if (recipients[i].CanEnqueueFragments(method, sequenceChannel, numChunks))
+					continue;
+
+				var fitting = new List<NetConnection>(recipients.Count);
+				foreach (NetConnection recipient in recipients)
+				{
+					if (recipient.CanEnqueueFragments(method, sequenceChannel, numChunks))
+					{
+						fitting.Add(recipient);
+						continue;
+					}
+
+					for (int c = 0; c < numChunks; c++)
+						recipient.m_statistics.MessageDropped();
+				}
+
+				retval = NetSendResult.Dropped;
+				if (fitting.Count == 0)
+					return retval;
+
+				recipients = fitting;
+				break;
+			}
+
 			int bitsPerChunk = bytesPerChunk * 8;
 			int bitsLeft = msg.LengthBits;
 			for (int i = 0; i < numChunks; i++)

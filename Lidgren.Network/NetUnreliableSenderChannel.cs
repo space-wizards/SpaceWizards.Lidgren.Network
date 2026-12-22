@@ -35,9 +35,19 @@ namespace Lidgren.Network
 		{
 			if (!m_doFlowControl)
 				return int.MaxValue; // always allowed to send without flow control!
-			int retval = m_windowSize - ((m_sendStart + NetConstants.NumSequenceNumbers) - m_windowStart) % m_windowSize;
+			// Unacked messages in flight. This must wrap at the sequence number range, not the window size, or the window
+			// "empties" every time it fills up.
+			int retval = m_windowSize - ((m_sendStart + NetConstants.NumSequenceNumbers) - m_windowStart) % NetConstants.NumSequenceNumbers;
 			NetException.Assert(retval >= 0 && retval <= m_windowSize);
 			return retval;
+		}
+
+		/// <summary>
+		/// Whether <paramref name="count"/> more messages can be enqueued right now without any of them being dropped.
+		/// </summary>
+		internal bool HasRoomFor(int count)
+		{
+			return m_queuedSends.Count + count <= GetAllowedSends();
 		}
 
 		internal override void Reset()

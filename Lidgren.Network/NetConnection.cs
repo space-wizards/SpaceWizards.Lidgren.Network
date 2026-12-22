@@ -369,6 +369,23 @@ namespace Lidgren.Network
 			return retval;
 		}
 
+		/// <summary>
+		/// Whether all fragments of a message fit in the send window. An unreliable message is useless unless every
+		/// fragment is sent so a message that doesn't fit should be dropped whole instead of partially sent.
+		/// </summary>
+		internal bool CanEnqueueFragments(NetDeliveryMethod method, int sequenceChannel, int fragmentCount)
+		{
+			if (method != NetDeliveryMethod.Unreliable && method != NetDeliveryMethod.UnreliableSequenced)
+				return true;
+
+			int channelSlot = (int)method - 1 + sequenceChannel;
+			NetSenderChannelBase? chan = m_sendChannels[channelSlot];
+			if (chan == null)
+				chan = CreateSenderChannel((NetMessageType)((int)method + sequenceChannel));
+
+			return chan is not NetUnreliableSenderChannel unreliable || unreliable.HasRoomFor(fragmentCount);
+		}
+
 		// may be on user thread
 		private NetSenderChannelBase CreateSenderChannel(NetMessageType tp)
 		{

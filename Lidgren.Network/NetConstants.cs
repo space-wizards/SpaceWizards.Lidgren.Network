@@ -33,7 +33,12 @@ namespace Lidgren.Network
 
 		internal const int HeaderByteSize = 5;
 
-		internal const int UnreliableWindowSize = 128;
+		/// <summary>
+		/// Unacked unreliable messages allowed in flight per channel. Every fragment counts as one message, so this also
+		/// caps the size of a single unreliable message. Must stay below <see cref="NumSequenceNumbers"/> / 2 so acks can
+		/// be related to the window start.
+		/// </summary>
+		internal const int UnreliableWindowSize = 400;
 		internal const int ReliableOrderedWindowSize = 64;
 		internal const int ReliableSequencedWindowSize = 64;
 		internal const int DefaultWindowSize = 64;
